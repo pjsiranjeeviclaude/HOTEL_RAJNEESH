@@ -1,27 +1,46 @@
 
-      - name: Fix Java Kotlin JVM target
+name: Build Hotel Rajneesh APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Extract Android ZIP
+        run: |
+          ZIP_FILE=$(find . -maxdepth 1 -iname '*.zip' | head -n 1)
+          test -n "$ZIP_FILE"
+          mkdir extracted
+          unzip -o "$ZIP_FILE" -d extracted
+          PROJECT_DIR=$(find extracted -name settings.gradle.kts -printf '%h\n' | head -n 1)
+          test -n "$PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+
+      - name: Fix JVM target
         run: |
           python3 - "$PROJECT_DIR/app/build.gradle.kts" <<'PY'
           import sys
+          import re
           from pathlib import Path
 
           p = Path(sys.argv[1])
           s = p.read_text()
 
-          if "compileOptions {" not in s:
-              start = s.index("android {") + len("android {")
-              depth = 1
-              end = start
-              for i in range(start, len(s)):
-                  if s[i] == "{":
-                      depth += 1
-                  elif s[i] == "}":
-                      depth -= 1
-                      if depth == 0:
-                          end = i
-                          break
-
-              config = """
+          config = """
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
                   targetCompatibility = JavaVersion.VERSION_17
@@ -30,9 +49,34 @@
               kotlinOptions {
                   jvmTarget = "17"
               }
-              """
-              s = s[:end] + config + s[end:]
+          """
+
+          if "compileOptions {" not in s:
+              s = re.sub(r'android\s*\{', 'android {' + config, s, count=1)
+          else:
+              s = re.sub(
+                  r'sourceCompatibility\s*=.*',
+                  'sourceCompatibility = JavaVersion.VERSION_17', s)
+              s = re.sub(
+                  r'targetCompatibility\s*=.*',
+                  'targetCompatibility = JavaVersion.VERSION_17', s)
+
+          if "kotlinOptions {" in s:
+              s = re.sub(r'jvmTarget\s*=.*', 'jvmTarget = "17"', s)
+          else:
+              s = s.rstrip() + '\n\nkotlinOptions { jvmTarget = "17" }\n'
 
           p.write_text(s)
-          print("Java and Kotlin target configured")
+          print("JVM target updated to 17")
           PY
+
+      - name: Build APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hotel-Rajneesh-APK
+          path: extracted/**/app/build/outputs/apk/debug/app-debug.apk
