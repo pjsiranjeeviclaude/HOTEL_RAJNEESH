@@ -20,6 +20,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
       - name: Extract Android ZIP
         run: |
           ZIP_FILE=$(find . -maxdepth 1 -iname '*.zip' | head -n 1)
@@ -29,46 +34,6 @@ jobs:
           PROJECT_DIR=$(find extracted -name settings.gradle.kts -printf '%h\n' | head -n 1)
           test -n "$PROJECT_DIR"
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
-
-      - name: Fix JVM target
-        run: |
-          python3 - "$PROJECT_DIR/app/build.gradle.kts" <<'PY'
-          import sys
-          import re
-          from pathlib import Path
-
-          p = Path(sys.argv[1])
-          s = p.read_text()
-
-          config = """
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
-
-              kotlinOptions {
-                  jvmTarget = "17"
-              }
-          """
-
-          if "compileOptions {" not in s:
-              s = re.sub(r'android\s*\{', 'android {' + config, s, count=1)
-          else:
-              s = re.sub(
-                  r'sourceCompatibility\s*=.*',
-                  'sourceCompatibility = JavaVersion.VERSION_17', s)
-              s = re.sub(
-                  r'targetCompatibility\s*=.*',
-                  'targetCompatibility = JavaVersion.VERSION_17', s)
-
-          if "kotlinOptions {" in s:
-              s = re.sub(r'jvmTarget\s*=.*', 'jvmTarget = "17"', s)
-          else:
-              s = s.rstrip() + '\n\nkotlinOptions { jvmTarget = "17" }\n'
-
-          p.write_text(s)
-          print("JVM target updated to 17")
-          PY
 
       - name: Build APK
         run: |
